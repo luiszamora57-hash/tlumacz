@@ -41,7 +41,7 @@ const onMsg = ({ data }) => {
   } else if (data.type === 'ready') {
     ready = true; store.set('prepared', quality);
     $('setup').close();
-    status.textContent = 'Ready. Works offline.';
+    if (!busy) status.textContent = 'Ready. Works offline.';
     setButtons();
   } else if (data.type === 'status') {
     status.textContent = data.text;
@@ -184,7 +184,11 @@ boot().then((ok) => {
   if (!ok) return;
   worker = new Worker('worker.js', { type: 'module' });
   worker.onmessage = onMsg;
-  if (store.get('prepared')) prepare(); // already downloaded: loads from the phone, no internet needed
-  else $('setup').showModal();
+  if (store.get('prepared')) {
+    // Already downloaded: usable right away while the models load from the phone in the background.
+    ready = true; setButtons();
+    status.textContent = 'Loading models from the phone… you can already tap a button.';
+    worker.postMessage({ type: 'prepare', quality, quiet: true });
+  } else $('setup').showModal();
 });
 }

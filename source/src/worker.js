@@ -28,10 +28,13 @@ function progress(label) {
   };
 }
 
+// After the first download, progress tracking is skipped: it makes the library read every
+// model file twice, which doubles start-up time.
+let quiet = false;
 async function get(task, name, label, opts = {}) {
   const key = task + name;
   if (!cache[key]) {
-    cache[key] = pipeline(task, name, { device: 'wasm', progress_callback: progress(label), ...opts })
+    cache[key] = pipeline(task, name, { device: 'wasm', ...(quiet ? {} : { progress_callback: progress(label) }), ...opts })
       .catch((e) => { delete cache[key]; throw e; });
   }
   return cache[key];
@@ -68,9 +71,11 @@ async function translate(text, dir) {
 self.onmessage = async ({ data }) => {
   try {
     if (data.type === 'prepare') {
+      quiet = !!data.quiet;
+      // Most likely first use: you speak English. Load that path first.
       await asr('en', data.quality);
-      await asr('pl', data.quality);
       await mt('en-pl');
+      await asr('pl', data.quality);
       await mt('pl-en');
       self.postMessage({ type: 'ready' });
     } else if (data.type === 'listen') {

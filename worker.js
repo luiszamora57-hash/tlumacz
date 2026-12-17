@@ -34605,10 +34605,11 @@ function progress(label) {
     }
   };
 }
+var quiet = false;
 async function get(task, name, label, opts = {}) {
   const key = task + name;
   if (!cache2[key]) {
-    cache2[key] = pipeline2(task, name, { device: "wasm", progress_callback: progress(label), ...opts }).catch((e) => {
+    cache2[key] = pipeline2(task, name, { device: "wasm", ...quiet ? {} : { progress_callback: progress(label) }, ...opts }).catch((e) => {
       delete cache2[key];
       throw e;
     });
@@ -34640,9 +34641,10 @@ async function translate(text, dir) {
 self.onmessage = async ({ data }) => {
   try {
     if (data.type === "prepare") {
+      quiet = !!data.quiet;
       await asr("en", data.quality);
-      await asr("pl", data.quality);
       await mt("en-pl");
+      await asr("pl", data.quality);
       await mt("pl-en");
       self.postMessage({ type: "ready" });
     } else if (data.type === "listen") {

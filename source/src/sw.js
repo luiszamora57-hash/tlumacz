@@ -65,19 +65,16 @@ self.addEventListener('fetch', (e) => {
     })());
     return;
   }
-  const shell = url.pathname.endsWith('/') || /\.(html|js|webmanifest)$/.test(url.pathname) && !url.pathname.includes('/ort/');
+  // App files: answer from the phone immediately (weak signal on the street must not stall the app),
+  // and refresh the stored copy in the background when there is a connection.
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     const hit = await cache.match(e.request, { ignoreSearch: true });
-    if (hit && !shell) return isolate(hit);
-    try {
-      // App files: try the network first so updates arrive, fall back to the cache offline.
-      const res = await fetch(e.request);
+    const update = fetch(e.request).then(async (res) => {
       if (res.ok) await cache.put(e.request, res.clone());
-      return isolate(res);
-    } catch (err) {
-      if (hit) return isolate(hit);
-      throw err;
-    }
+      return res;
+    });
+    if (hit) { e.waitUntil(update.catch(() => {})); return isolate(hit); }
+    return isolate(await update);
   })());
 });
