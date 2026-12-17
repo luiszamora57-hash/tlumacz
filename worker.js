@@ -34665,6 +34665,10 @@ self.onmessage = async ({ data }) => {
       self.postMessage({ type: "heard", id: data.id, from, heard });
       const said = await translate(heard, from === "en" ? "en-pl" : "pl-en");
       self.postMessage({ type: "result", id: data.id, from, heard, said });
+    } else if (data.type === "batch") {
+      const out = [];
+      for (const t of data.texts) out.push(await translate(t, data.from === "en" ? "en-pl" : "pl-en"));
+      self.postMessage({ type: "batch", id: data.id, out });
     } else if (data.type === "text") {
       const said = await translate(data.text, data.from === "en" ? "en-pl" : "pl-en");
       self.postMessage({ type: "result", id: data.id, from: data.from, heard: data.text, said });

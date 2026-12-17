@@ -53,6 +53,9 @@ const onMsg = ({ data }) => {
     fill(data.id, data.heard, data.said);
     status.textContent = '';
     save();
+    say(data.id);
+  } else if (data.type === 'batch') {
+    batches[data.id]?.(data.out); delete batches[data.id];
   } else if (data.type === 'error') {
     busy = false; setButtons();
     if (data.id && msgs[data.id]) msgs[data.id].querySelector('.err').textContent = 'Error: ' + data.message;
@@ -71,8 +74,9 @@ function addMsg(from, id) {
   $('empty')?.remove();
   const d = document.createElement('div');
   d.className = 'msg ' + from;
-  d.innerHTML = '<div class="heard"></div><div class="said"></div><div class="err"></div>';
+  d.innerHTML = '<div class="heard"></div><div class="said"></div><div class="row"><button class="play" type="button">Play</button><span class="how"></span></div><div class="err"></div>';
   d.onclick = () => { const t = d.querySelector('.said').textContent; if (t) showBig(t); };
+  d.querySelector('.play').onclick = (e) => { e.stopPropagation(); say(id, true); };
   feed.append(d);
   msgs[id] = d;
   feed.scrollTop = feed.scrollHeight;
@@ -96,6 +100,21 @@ $('clear').onclick = () => { feed.querySelectorAll('.msg').forEach((m) => m.remo
 
 function showBig(t) { $('big').textContent = t; $('big').classList.add('on'); }
 $('big').onclick = () => $('big').classList.remove('on');
+
+// ---------- speaking the translation ----------
+const HOW = { saved: 'saved voice', new: 'new voice, now saved', builtin: 'phone voice', off: '', none: 'no voice available',
+  'no-polish-voice': 'no Polish voice on this phone: add Polish in Settings → Text-to-speech' };
+async function say(id, force = false) {
+  const d = msgs[id]; if (!d?.dataset.said) return;
+  const lang = d.classList.contains('en') ? 'pl' : 'en'; // the translation's language
+  const how = await Voice.speak(d.dataset.said, lang, { force });
+  d.querySelector('.how').textContent = HOW[how] ?? how;
+  if (how === 'new') updCount();
+}
+const batches = {};
+function translateMany(texts) {
+  return new Promise((r) => { const id = 'b' + nextId++; batches[id] = r; worker.postMessage({ type: 'batch', id, texts, from: 'en' }); });
+}
 
 // ---------- recording (raw audio, resampled to 16 kHz for the model) ----------
 let rec = null;
@@ -129,6 +148,7 @@ for (const from of ['en', 'pl']) {
   const label = b.querySelector('small');
   const idle = label.textContent;
   b.onclick = async () => {
+    Voice.unlock(); Voice.stop();
     if (!ready) return;
     if (rec?.from === from) {
       b.classList.remove('rec'); label.textContent = idle;
@@ -152,6 +172,7 @@ for (const from of ['en', 'pl']) {
 // ---------- typed input: guess the language from Polish letters/words ----------
 $('type').onsubmit = (e) => {
   e.preventDefault();
+  Voice.unlock();
   const t = $('typed').value.trim();
   if (!t || !ready || busy) return;
   const pl = /[ąćęłńóśźż]/i.test(t) || /\b(jest|nie|tak|dzień|dobry|proszę|dziękuję|gdzie|czy|jak|się|to|na|w|z)\b/i.test(t);
@@ -179,6 +200,75 @@ function prepare() {
 $('go').onclick = prepare;
 $('settings').onclick = () => { ready = false; setButtons(); $('go').disabled = false; $('setup').showModal(); };
 $('setup').addEventListener('cancel', (e) => { if (!store.get('prepared')) e.preventDefault(); else prepare(); });
+
+// ---------- voice settings ----------
+async function updCount() { $('vCount').textContent = await Voice.count(); }
+function fillVoices(list, sel) {
+  const o = $('vVoice'); o.innerHTML = '';
+  for (const v of list) {
+    const opt = document.createElement('option');
+    opt.value = v.id;
+    opt.textContent = v.name + (v.labels.gender ? ' · ' + v.labels.gender : '') + (v.labels.accent ? ' · ' + v.labels.accent : '');
+    o.append(opt);
+  }
+  if (sel && list.some((v) => v.id === sel)) o.value = sel;
+}
+function saveVoice() {
+  Voice.set('voiceOn', $('vOn').checked);
+  Voice.set('elKey', $('vKey').value.trim());
+  if ($('vVoice').value) Voice.set('elVoice', $('vVoice').value);
+  Voice.set('elModel', $('vModel').value);
+  Voice.set('elEnglish', $('vEn').checked);
+}
+$('voiceBtn').onclick = () => {
+  Voice.unlock();
+  const c = Voice.cfg();
+  $('vOn').checked = c.on; $('vKey').value = c.key; $('vModel').value = c.model; $('vEn').checked = c.english;
+  fillVoices(Voice.get('elVoices', []), c.voice);
+  $('vMsg').textContent = ''; updCount();
+  $('voice').showModal();
+};
+$('vLoad').onclick = async () => {
+  const key = $('vKey').value.trim();
+  if (!key) { $('vMsg').textContent = 'Paste your ElevenLabs API key first (elevenlabs.io → Developers → API keys).'; return; }
+  $('vMsg').textContent = 'Loading voices…';
+  try {
+    const list = await Voice.voices(key);
+    Voice.set('elVoices', list);
+    fillVoices(list, Voice.cfg().voice);
+    saveVoice();
+    $('vMsg').textContent = list.length + ' voices loaded. Pick one, then tap Test.';
+  } catch (e) { $('vMsg').textContent = 'Could not load voices: ' + e.message; }
+};
+for (const id of ['vOn', 'vKey', 'vVoice', 'vModel', 'vEn']) $(id).addEventListener('change', saveVoice);
+$('vTest').onclick = async () => {
+  saveVoice(); Voice.unlock();
+  $('vMsg').textContent = 'Speaking…';
+  const how = await Voice.speak('Dzień dobry', 'pl', { force: true });
+  $('vMsg').textContent = 'Spoken with: ' + (HOW[how] ?? how);
+  updCount();
+};
+$('vPhrases').onclick = async () => {
+  saveVoice();
+  const c = Voice.cfg();
+  if (!c.key || !c.voice) { $('vMsg').textContent = 'Add your API key and pick a voice first.'; return; }
+  if (!navigator.onLine) { $('vMsg').textContent = 'You are offline. Do this on Wi‑Fi.'; return; }
+  $('vPhrases').disabled = true;
+  try {
+    $('vMsg').textContent = 'Translating phrases…';
+    const pl = await translateMany(PHRASES);
+    let made = 0, had = 0;
+    for (let i = 0; i < pl.length; i++) {
+      $('vMsg').textContent = `Saving voices: ${i + 1} / ${pl.length}`;
+      const v = await Voice.fetchVoice(pl[i], c);
+      if (v?.[1] === 'new') made++; else had++;
+    }
+    $('vMsg').textContent = `Done: ${made} new, ${had} already saved.`;
+  } catch (e) { $('vMsg').textContent = 'Stopped: ' + e.message + '. Tap again to continue where it stopped.'; }
+  $('vPhrases').disabled = false;
+  updCount();
+};
+$('vDone').onclick = () => { saveVoice(); $('voice').close(); };
 
 boot().then((ok) => {
   if (!ok) return;

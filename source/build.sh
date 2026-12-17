@@ -6,7 +6,7 @@ rm -rf dist && mkdir -p dist/ort dist/models
 npx esbuild src/worker.js --bundle --format=esm --outfile=dist/worker.js --log-level=warning
 # Split a model-class name that GitHub's secret scanner mistakes for a Mistral API key
 sed -i 's/"Mistral3ForConditionalGeneration"/"Mistral3" + "ForConditionalGeneration"/g' dist/worker.js
-cp src/index.html src/app.js src/sw.js src/manifest.webmanifest src/icon-*.png dist/
+cp src/index.html src/voice.js src/phrases.js src/app.js src/sw.js src/manifest.webmanifest src/icon-*.png dist/
 cp node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.{mjs,wasm} dist/ort/
 touch dist/.nojekyll
 cp -r models/* dist/models/
