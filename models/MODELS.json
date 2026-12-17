@@ -1,0 +1,29 @@
+{
+ "asr": {
+  "base": {
+   "dir": "whisper-base",
+   "dtype": "q8",
+   "mb": 81
+  },
+  "small": {
+   "dir": "whisper-small",
+   "dtype": "q8",
+   "mb": 253
+  }
+ },
+ "mt": {
+  "en-pl": {
+   "dir": "opus-mt-en-pl",
+   "dtype": "q8",
+   "mb": 148
+  },
+  "pl-en": {
+   "dir": "opus-mt-pl-en",
+   "dtype": "q8",
+   "mb": 118
+  }
+ },
+ "split": {
+  "whisper-small/onnx/decoder_model_merged_quantized.onnx": 2
+ }
+}
